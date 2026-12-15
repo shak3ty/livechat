@@ -16,7 +16,6 @@
     .msg-text { font-size: 15px; word-wrap: break-word; }
     .msg-media { max-width: 100%; max-height: 250px; border-radius: 6px; margin-top: 8px; display: block; }
     
-    /* Grande fenêtre Giphy + Onglets */
     #giphyModal { display: none; position: absolute; bottom: 80px; left: 20px; width: 540px; max-width: calc(100vw - 40px); height: 520px; max-height: calc(100vh - 150px); background: #2b2d31; border: 1px solid #111214; border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,0.75); flex-direction: column; padding: 14px; z-index: 100; }
     .giphy-header { display: flex; gap: 8px; margin-bottom: 10px; }
     .tab-btn { flex: 1; background: #1e1f22; border: 1px solid #3f4147; color: #b5bac1; padding: 8px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px; }
@@ -119,7 +118,16 @@
     let selectedGiphyUrl = null;
     let currentTab = "search";
 
-    // Gestion des favoris Giphy (stockés dans le navigateur)
+    // Scroll automatique tout en bas (même après le chargement tardif des images/vidéos)
+    let autoScroll = true;
+    function scrollToBottom() {
+      messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+    messagesDiv.addEventListener("scroll", () => {
+      const distanceFromBottom = messagesDiv.scrollHeight - messagesDiv.scrollTop - messagesDiv.clientHeight;
+      autoScroll = distanceFromBottom < 120;
+    });
+
     function getFavorites() {
       try {
         return JSON.parse(localStorage.getItem("kakabox_fav_gifs") || "[]");
@@ -180,181 +188,4 @@
         giphyGrid.innerHTML = "<p style='grid-column: span 3; text-align: center; color: #888; margin-top: 40px; font-size: 14px;'>Aucun GIF en favori.<br>Clique sur l'étoile ★ d'un GIF pour l'enregistrer ici !</p>";
         return;
       }
-      favs.forEach(gifObj => giphyGrid.appendChild(createGifCard(gifObj)));
-    }
-
-    tabSearch.addEventListener("click", () => {
-      currentTab = "search";
-      tabSearch.classList.add("active");
-      tabFavs.classList.remove("active");
-      giphySearch.style.display = "block";
-      giphySearch.focus();
-      loadGifs(giphySearch.value.trim());
-    });
-
-    tabFavs.addEventListener("click", () => {
-      currentTab = "favs";
-      tabFavs.classList.add("active");
-      tabSearch.classList.remove("active");
-      giphySearch.style.display = "none";
-      renderFavorites();
-    });
-
-    gifBtn.addEventListener("click", () => {
-      const isVisible = giphyModal.style.display === "flex";
-      giphyModal.style.display = isVisible ? "none" : "flex";
-      if (!isVisible) {
-        if (currentTab === "search") {
-          giphySearch.focus();
-          loadGifs(giphySearch.value.trim());
-        } else {
-          renderFavorites();
-        }
-      }
-    });
-
-    let searchTimeout;
-    giphySearch.addEventListener("input", () => {
-      clearTimeout(searchTimeout);
-      searchTimeout = setTimeout(() => loadGifs(giphySearch.value.trim()), 300);
-    });
-
-    async function loadGifs(term) {
-      const endpoint = term
-        ? `https://api.giphy.com/v1/gifs/search?api_key=${GIPHY_API_KEY}&q=${encodeURIComponent(term)}&limit=30&rating=pg-13`
-        : `https://api.giphy.com/v1/gifs/trending?api_key=${GIPHY_API_KEY}&limit=30&rating=pg-13`;
-
-      try {
-        const res = await fetch(endpoint);
-        const data = await res.json();
-        giphyGrid.innerHTML = "";
-        data.data.forEach((gif) => {
-          const gifObj = {
-            preview: gif.images.fixed_height.url,
-            original: gif.images.original.url
-          };
-          giphyGrid.appendChild(createGifCard(gifObj));
-        });
-      } catch (e) {
-        giphyGrid.innerHTML = "<p style='grid-column: span 3; font-size: 13px; color: #da373c;'>Erreur de chargement Giphy.</p>";
-      }
-    }
-
-    fileInput.addEventListener("change", (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-
-      const sizeMB = file.size / (1024 * 1024);
-      const isVideo = file.type.startsWith("video/");
-      const maxMB = isVideo ? 100 : 10;
-
-      if (sizeMB > maxMB) {
-        alert(`Fichier trop lourd (${sizeMB.toFixed(1)} Mo). La limite gratuite est de ${maxMB} Mo pour ${isVideo ? "une vidéo" : "une image/GIF"}.`);
-        fileInput.value = "";
-        return;
-      }
-
-      selectedGiphyUrl = null;
-      selectedFile = file;
-      fileNameSpan.textContent = `${file.name} (${sizeMB.toFixed(1)} Mo)`;
-      previewZone.style.display = "flex";
-      giphyModal.style.display = "none";
-    });
-
-    removeMediaBtn.addEventListener("click", () => {
-      selectedFile = null;
-      selectedGiphyUrl = null;
-      fileInput.value = "";
-      previewZone.style.display = "none";
-    });
-
-    document.getElementById("chatForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const text = textInput.value.trim();
-      const author = pseudoInput.value.trim() || "Anonyme";
-
-      if (!text && !selectedFile && !selectedGiphyUrl) return;
-
-      sendBtn.disabled = true;
-      sendBtn.textContent = "Envoi...";
-
-      let mediaUrl = selectedGiphyUrl;
-      let mediaType = selectedGiphyUrl ? "image" : null;
-
-      try {
-        if (selectedFile) {
-          const formData = new FormData();
-          formData.append("file", selectedFile);
-          formData.append("upload_preset", UPLOAD_PRESET);
-
-          const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/auto/upload`, {
-            method: "POST",
-            body: formData
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error?.message || "Refusé par Cloudinary");
-          
-          mediaUrl = data.secure_url.replace("/upload/", "/upload/q_auto,f_auto/");
-          mediaType = selectedFile.type.startsWith("video/") ? "video" : "image";
-        }
-
-        await push(messagesRef, {
-          author: author,
-          text: text,
-          mediaUrl: mediaUrl,
-          mediaType: mediaType,
-          timestamp: Date.now()
-        });
-
-        textInput.value = "";
-        selectedFile = null;
-        selectedGiphyUrl = null;
-        fileInput.value = "";
-        previewZone.style.display = "none";
-        giphyModal.style.display = "none";
-      } catch (err) {
-        alert("Erreur lors de l'envoi : " + err.message);
-      }
-
-      sendBtn.disabled = false;
-      sendBtn.textContent = "Envoyer";
-    });
-
-    onChildAdded(query(messagesRef, limitToLast(30)), (snapshot) => {
-      const msg = snapshot.val();
-      const div = document.createElement("div");
-      div.className = "msg";
-
-      const authorEl = document.createElement("div");
-      authorEl.className = "msg-author";
-      authorEl.textContent = msg.author;
-      div.appendChild(authorEl);
-
-      if (msg.text) {
-        const textEl = document.createElement("div");
-        textEl.className = "msg-text";
-        textEl.textContent = msg.text;
-        div.appendChild(textEl);
-      }
-
-      if (msg.mediaUrl) {
-        if (msg.mediaType === "video") {
-          const vid = document.createElement("video");
-          vid.src = msg.mediaUrl;
-          vid.controls = true;
-          vid.className = "msg-media";
-          div.appendChild(vid);
-        } else {
-          const img = document.createElement("img");
-          img.src = msg.mediaUrl;
-          img.className = "msg-media";
-          div.appendChild(img);
-        }
-      }
-
-      messagesDiv.appendChild(div);
-      messagesDiv.scrollTop = messagesDiv.scrollHeight;
-    });
-  </script>
-</body>
-</html>
+      favs.forEach
