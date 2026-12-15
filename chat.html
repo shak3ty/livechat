@@ -16,11 +16,19 @@
     .msg-text { font-size: 15px; word-wrap: break-word; }
     .msg-media { max-width: 100%; max-height: 250px; border-radius: 6px; margin-top: 8px; display: block; }
     
-    #giphyModal { display: none; position: absolute; bottom: 75px; left: 20px; width: 340px; max-width: calc(100vw - 40px); height: 380px; background: #2b2d31; border: 1px solid #111214; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.6); flex-direction: column; padding: 12px; z-index: 100; }
-    #giphySearch { width: 100%; background: #1e1f22; border: 1px solid #3f4147; color: #fff; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; outline: none; }
-    #giphyGrid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-    #giphyGrid img { width: 100%; height: 100px; object-fit: cover; border-radius: 6px; cursor: pointer; transition: transform 0.1s; }
-    #giphyGrid img:hover { transform: scale(1.03); outline: 2px solid #5865f2; }
+    /* Grande fenêtre Giphy + Onglets */
+    #giphyModal { display: none; position: absolute; bottom: 80px; left: 20px; width: 540px; max-width: calc(100vw - 40px); height: 520px; max-height: calc(100vh - 150px); background: #2b2d31; border: 1px solid #111214; border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,0.75); flex-direction: column; padding: 14px; z-index: 100; }
+    .giphy-header { display: flex; gap: 8px; margin-bottom: 10px; }
+    .tab-btn { flex: 1; background: #1e1f22; border: 1px solid #3f4147; color: #b5bac1; padding: 8px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px; }
+    .tab-btn.active { background: #5865f2; color: #fff; border-color: #5865f2; }
+    #giphySearch { width: 100%; background: #1e1f22; border: 1px solid #3f4147; color: #fff; padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 15px; outline: none; }
+    #giphyGrid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; align-content: start; }
+    .gif-item { position: relative; border-radius: 8px; overflow: hidden; height: 125px; background: #1e1f22; }
+    .gif-item img { width: 100%; height: 100%; object-fit: cover; cursor: pointer; transition: transform 0.15s; display: block; }
+    .gif-item:hover img { transform: scale(1.04); }
+    .fav-star { position: absolute; top: 6px; right: 6px; background: rgba(0, 0, 0, 0.7); color: #fff; border: none; border-radius: 50%; width: 28px; height: 28px; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: transform 0.1s, color 0.1s; z-index: 2; }
+    .fav-star:hover { transform: scale(1.15); }
+    .fav-star.is-fav { color: #f1c40f; }
 
     #previewZone { background: #2b2d31; padding: 8px 20px; display: none; align-items: center; gap: 10px; border-top: 1px solid #3f4147; font-size: 13px; }
     #removeMedia { background: #da373c; color: #fff; border: none; border-radius: 4px; padding: 2px 8px; cursor: pointer; }
@@ -43,6 +51,10 @@
   <div id="messages"></div>
 
   <div id="giphyModal">
+    <div class="giphy-header">
+      <button type="button" id="tabSearch" class="tab-btn active">Rechercher</button>
+      <button type="button" id="tabFavs" class="tab-btn">Favoris ★</button>
+    </div>
     <input type="text" id="giphySearch" placeholder="Rechercher un GIF sur Giphy..." autocomplete="off">
     <div id="giphyGrid"></div>
   </div>
@@ -97,19 +109,107 @@
     const giphyModal = document.getElementById("giphyModal");
     const giphySearch = document.getElementById("giphySearch");
     const giphyGrid = document.getElementById("giphyGrid");
+    const tabSearch = document.getElementById("tabSearch");
+    const tabFavs = document.getElementById("tabFavs");
 
     pseudoInput.value = localStorage.getItem("kakabox_pseudo") || "";
     pseudoInput.addEventListener("input", () => localStorage.setItem("kakabox_pseudo", pseudoInput.value));
 
     let selectedFile = null;
     let selectedGiphyUrl = null;
+    let currentTab = "search";
+
+    // Gestion des favoris Giphy (stockés dans le navigateur)
+    function getFavorites() {
+      try {
+        return JSON.parse(localStorage.getItem("kakabox_fav_gifs") || "[]");
+      } catch {
+        return [];
+      }
+    }
+
+    function toggleFavorite(gifObj) {
+      let favs = getFavorites();
+      const exists = favs.some(f => f.original === gifObj.original);
+      if (exists) {
+        favs = favs.filter(f => f.original !== gifObj.original);
+      } else {
+        favs.unshift(gifObj);
+      }
+      localStorage.setItem("kakabox_fav_gifs", JSON.stringify(favs));
+      if (currentTab === "favs") renderFavorites();
+    }
+
+    function createGifCard(gifObj) {
+      const wrapper = document.createElement("div");
+      wrapper.className = "gif-item";
+
+      const img = document.createElement("img");
+      img.src = gifObj.preview;
+      img.onclick = () => {
+        selectedFile = null;
+        fileInput.value = "";
+        selectedGiphyUrl = gifObj.original;
+        fileNameSpan.textContent = "GIF Giphy sélectionné";
+        previewZone.style.display = "flex";
+        giphyModal.style.display = "none";
+      };
+
+      const star = document.createElement("button");
+      star.type = "button";
+      const isFav = getFavorites().some(f => f.original === gifObj.original);
+      star.className = "fav-star" + (isFav ? " is-fav" : "");
+      star.textContent = "★";
+      star.title = isFav ? "Retirer des favoris" : "Ajouter aux favoris";
+      star.onclick = (e) => {
+        e.stopPropagation();
+        toggleFavorite(gifObj);
+        const nowFav = getFavorites().some(f => f.original === gifObj.original);
+        star.className = "fav-star" + (nowFav ? " is-fav" : "");
+      };
+
+      wrapper.appendChild(img);
+      wrapper.appendChild(star);
+      return wrapper;
+    }
+
+    function renderFavorites() {
+      const favs = getFavorites();
+      giphyGrid.innerHTML = "";
+      if (favs.length === 0) {
+        giphyGrid.innerHTML = "<p style='grid-column: span 3; text-align: center; color: #888; margin-top: 40px; font-size: 14px;'>Aucun GIF en favori.<br>Clique sur l'étoile ★ d'un GIF pour l'enregistrer ici !</p>";
+        return;
+      }
+      favs.forEach(gifObj => giphyGrid.appendChild(createGifCard(gifObj)));
+    }
+
+    tabSearch.addEventListener("click", () => {
+      currentTab = "search";
+      tabSearch.classList.add("active");
+      tabFavs.classList.remove("active");
+      giphySearch.style.display = "block";
+      giphySearch.focus();
+      loadGifs(giphySearch.value.trim());
+    });
+
+    tabFavs.addEventListener("click", () => {
+      currentTab = "favs";
+      tabFavs.classList.add("active");
+      tabSearch.classList.remove("active");
+      giphySearch.style.display = "none";
+      renderFavorites();
+    });
 
     gifBtn.addEventListener("click", () => {
       const isVisible = giphyModal.style.display === "flex";
       giphyModal.style.display = isVisible ? "none" : "flex";
       if (!isVisible) {
-        giphySearch.focus();
-        loadGifs(giphySearch.value.trim());
+        if (currentTab === "search") {
+          giphySearch.focus();
+          loadGifs(giphySearch.value.trim());
+        } else {
+          renderFavorites();
+        }
       }
     });
 
@@ -121,28 +221,22 @@
 
     async function loadGifs(term) {
       const endpoint = term
-        ? `https://api.giphy.com/v1/gifs/search?api_key=${GIPHY_API_KEY}&q=${encodeURIComponent(term)}&limit=20&rating=pg-13`
-        : `https://api.giphy.com/v1/gifs/trending?api_key=${GIPHY_API_KEY}&limit=20&rating=pg-13`;
+        ? `https://api.giphy.com/v1/gifs/search?api_key=${GIPHY_API_KEY}&q=${encodeURIComponent(term)}&limit=30&rating=pg-13`
+        : `https://api.giphy.com/v1/gifs/trending?api_key=${GIPHY_API_KEY}&limit=30&rating=pg-13`;
 
       try {
         const res = await fetch(endpoint);
         const data = await res.json();
         giphyGrid.innerHTML = "";
         data.data.forEach((gif) => {
-          const img = document.createElement("img");
-          img.src = gif.images.fixed_height_small.url;
-          img.onclick = () => {
-            selectedFile = null;
-            fileInput.value = "";
-            selectedGiphyUrl = gif.images.original.url;
-            fileNameSpan.textContent = "GIF Giphy sélectionné";
-            previewZone.style.display = "flex";
-            giphyModal.style.display = "none";
+          const gifObj = {
+            preview: gif.images.fixed_height.url,
+            original: gif.images.original.url
           };
-          giphyGrid.appendChild(img);
+          giphyGrid.appendChild(createGifCard(gifObj));
         });
       } catch (e) {
-        giphyGrid.innerHTML = "<p style='grid-column: span 2; font-size: 13px; color: #da373c;'>Erreur de chargement Giphy.</p>";
+        giphyGrid.innerHTML = "<p style='grid-column: span 3; font-size: 13px; color: #da373c;'>Erreur de chargement Giphy.</p>";
       }
     }
 
