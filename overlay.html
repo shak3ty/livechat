@@ -78,20 +78,38 @@
         if (msg.mediaType === "video") {
           const vid = document.createElement("video");
           vid.src = msg.mediaUrl;
-          vid.autoplay = true;
+          vid.preload = "auto";
           vid.playsInline = true;
           vid.volume = 1.0;
+
+          let started = false;
+          const startPlayback = () => {
+            if (started) return;
+            started = true;
+            container.classList.add("show");
+            vid.play().catch(() => hideAndNext());
+          };
+
+          // Attend que la vidéo soit prête avant d'afficher le texte et lancer la lecture
+          vid.oncanplaythrough = startPlayback;
+          // Sécurité si le navigateur met plus de 6 secondes à précharger
+          setTimeout(startPlayback, 6000);
 
           vid.onended = () => hideAndNext();
           vid.onerror = () => hideAndNext();
 
           mediaBox.appendChild(vid);
-          container.classList.add("show");
           return;
         } else {
           const img = document.createElement("img");
+          img.onload = () => {
+            container.classList.add("show");
+            setTimeout(() => hideAndNext(), 8000);
+          };
+          img.onerror = () => hideAndNext();
           img.src = msg.mediaUrl;
           mediaBox.appendChild(img);
+          return;
         }
       }
 
