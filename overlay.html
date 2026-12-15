@@ -50,6 +50,7 @@
     const pageLoadTime = Date.now();
     const queue = [];
     let isPlaying = false;
+    let maxDurationTimer = null;
 
     onChildAdded(query(messagesRef, limitToLast(1)), (snapshot) => {
       const msg = snapshot.val();
@@ -62,6 +63,7 @@
     function processQueue() {
       if (isPlaying || queue.length === 0) return;
       isPlaying = true;
+      clearTimeout(maxDurationTimer);
 
       const msg = queue.shift();
       mediaBox.innerHTML = "";
@@ -86,9 +88,10 @@
             if (revealed) return;
             revealed = true;
             container.classList.add("show");
+            // Coupure stricte au bout de 10 secondes maximum
+            maxDurationTimer = setTimeout(() => hideAndNext(), 10000);
           };
 
-          // Attend que la vidéo tourne réellement (première image décodée) avant d'afficher le texte et la vidéo
           vid.onplaying = reveal;
           vid.onended = () => hideAndNext();
           vid.onerror = () => hideAndNext();
@@ -97,12 +100,10 @@
           vid.src = msg.mediaUrl;
           vid.load();
 
-          // Lance la lecture dès que le buffer est suffisant
           vid.oncanplaythrough = () => {
             vid.play().catch(() => hideAndNext());
           };
 
-          // Sécurité si le réseau met plus de 8s à charger
           setTimeout(() => {
             if (!revealed) {
               vid.play().then(reveal).catch(() => hideAndNext());
@@ -113,7 +114,7 @@
           const img = document.createElement("img");
           img.onload = () => {
             container.classList.add("show");
-            setTimeout(() => hideAndNext(), 8000);
+            maxDurationTimer = setTimeout(() => hideAndNext(), 10000);
           };
           img.onerror = () => hideAndNext();
           img.src = msg.mediaUrl;
@@ -123,10 +124,18 @@
       }
 
       container.classList.add("show");
-      setTimeout(() => hideAndNext(), 8000);
+      maxDurationTimer = setTimeout(() => hideAndNext(), 10000);
     }
 
     function hideAndNext() {
+      clearTimeout(maxDurationTimer);
+      // Coupe immédiatement le son si une vidéo est encore en cours
+      const activeVid = mediaBox.querySelector("video");
+      if (activeVid) {
+        activeVid.pause();
+        activeVid.removeAttribute("src");
+        activeVid.load();
+      }
       container.classList.remove("show");
       setTimeout(() => {
         mediaBox.innerHTML = "";
