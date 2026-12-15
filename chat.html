@@ -7,6 +7,18 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
     body { background: #1e1f22; color: #dbdee1; display: flex; flex-direction: column; height: 100vh; position: relative; }
+    
+    /* Écran de verrouillage par mot de passe */
+    #lockScreen { position: fixed; inset: 0; background: #111214; display: flex; justify-content: center; align-items: center; z-index: 999; padding: 20px; }
+    .lock-box { background: #2b2d31; padding: 30px; border-radius: 12px; width: 100%; max-width: 360px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.8); border: 1px solid #3f4147; }
+    .lock-box h2 { color: #fff; margin-bottom: 8px; font-size: 20px; }
+    .lock-box p { color: #b5bac1; font-size: 14px; margin-bottom: 18px; }
+    #passwordInput { width: 100%; background: #1e1f22; border: 1px solid #3f4147; color: #fff; padding: 12px; border-radius: 8px; font-size: 15px; margin-bottom: 12px; outline: none; text-align: center; }
+    #passwordInput:focus { border-color: #5865f2; }
+    #unlockBtn { width: 100%; background: #5865f2; color: #fff; border: none; padding: 12px; border-radius: 8px; font-weight: bold; font-size: 15px; cursor: pointer; }
+    #unlockBtn:hover { background: #4752c4; }
+    #lockError { color: #da373c; font-size: 13px; margin-top: 10px; display: none; }
+
     header { background: #2b2d31; padding: 15px 20px; border-bottom: 1px solid #111214; display: flex; justify-content: space-between; align-items: center; }
     header h1 { font-size: 18px; color: #fff; }
     #pseudoInput { background: #1e1f22; border: 1px solid #3f4147; color: #fff; padding: 6px 12px; border-radius: 6px; width: 160px; }
@@ -32,7 +44,7 @@
 
     #previewZone { background: #2b2d31; padding: 8px 20px; display: none; align-items: center; gap: 10px; border-top: 1px solid #3f4147; font-size: 13px; }
     #removeMedia { background: #da373c; color: #fff; border: none; border-radius: 4px; padding: 2px 8px; cursor: pointer; }
-    form { background: #2b2d31; padding: 15px 20px; display: flex; gap: 8px; align-items: center; }
+    form#chatForm { background: #2b2d31; padding: 15px 20px; display: flex; gap: 8px; align-items: center; }
     .action-btn { background: #3f4147; color: #fff; padding: 10px 12px; border-radius: 8px; cursor: pointer; font-weight: bold; border: none; font-size: 14px; }
     .action-btn:hover { background: #4e5058; }
     #textInput { flex: 1; background: #383a40; border: none; color: #fff; padding: 12px 15px; border-radius: 8px; font-size: 15px; outline: none; }
@@ -42,6 +54,17 @@
   </style>
 </head>
 <body>
+
+  <!-- Écran mot de passe au démarrage -->
+  <div id="lockScreen">
+    <form class="lock-box" id="lockForm">
+      <h2>🔒 CacaBox</h2>
+      <p>Entre le mot de passe du salon pour continuer</p>
+      <input type="password" id="passwordInput" placeholder="Mot de passe..." required>
+      <button type="submit" id="unlockBtn">Entrer</button>
+      <div id="lockError">Mot de passe refusé par Firebase, réessaie !</div>
+    </form>
+  </div>
 
   <header>
     <h1># salon-cacabox</h1>
@@ -99,6 +122,29 @@
     const app = initializeApp(firebaseConfig);
     const db = getDatabase(app);
     const messagesRef = ref(db, "messages");
+
+    // Gestion du mot de passe de session (oublié à la fermeture de l'onglet)
+    const lockScreen = document.getElementById("lockScreen");
+    const lockForm = document.getElementById("lockForm");
+    const passwordInput = document.getElementById("passwordInput");
+    const lockError = document.getElementById("lockError");
+
+    let salonSecret = sessionStorage.getItem("cacabox_secret") || "";
+    if (salonSecret) {
+      lockScreen.style.display = "none";
+    } else {
+      passwordInput.focus();
+    }
+
+    lockForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = passwordInput.value.trim();
+      if (!val) return;
+      salonSecret = val;
+      sessionStorage.setItem("cacabox_secret", salonSecret);
+      lockError.style.display = "none";
+      lockScreen.style.display = "none";
+    });
 
     const statusBanner = document.getElementById("statusBanner");
     const pseudoInput = document.getElementById("pseudoInput");
@@ -267,9 +313,7 @@
             giphyGrid.appendChild(createGifCard(gifObj));
           });
           return;
-        } catch (e) {
-          // Essaie la clé suivante en cas d'échec
-        }
+        } catch (e) {}
       }
 
       giphyGrid.innerHTML = "<p style='grid-column: span 3; text-align: center; color: #da373c; margin-top: 20px; font-size: 13px;'>Giphy bloqué (vérifie le bouclier Brave ou ton bloqueur de pub).<br><br>Tu peux aussi coller un lien .gif directement dans la barre au-dessus !</p>";
@@ -339,6 +383,7 @@
           text: text,
           mediaUrl: mediaUrl,
           mediaType: mediaType,
+          secret: salonSecret,
           timestamp: Date.now()
         });
 
@@ -349,7 +394,15 @@
         previewZone.style.display = "none";
         giphyModal.style.display = "none";
       } catch (err) {
-        alert("Erreur lors de l'envoi : " + err.message);
+        if (err.message && err.message.toLowerCase().includes("permission")) {
+          sessionStorage.removeItem("cacabox_secret");
+          passwordInput.value = "";
+          lockError.style.display = "block";
+          lockScreen.style.display = "flex";
+          passwordInput.focus();
+        } else {
+          alert("Erreur lors de l'envoi : " + err.message);
+        }
       }
 
       sendBtn.disabled = false;
