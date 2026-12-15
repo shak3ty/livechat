@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>KAKABOX - Overlay OBS</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+    body { background: transparent; overflow: hidden; width: 100vw; height: 100vh; display: flex; justify-content: center; align-items: center; }
+    #alertContainer { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 80vw; opacity: 0; transform: scale(0.85); transition: opacity 0.3s ease, transform 0.3s ease; }
+    #alertContainer.show { opacity: 1; transform: scale(1); }
+    #mediaBox img, #mediaBox video { max-width: 650px; max-height: 450px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.8); }
+    #captionBox { margin-top: 12px; background: rgba(20, 20, 24, 0.9); border: 2px solid #fff; padding: 10px 22px; border-radius: 10px; box-shadow: 0 5px 15px rgba(0,0,0,0.7); }
+    #authorName { color: #5865f2; font-weight: 800; font-size: 18px; text-transform: uppercase; letter-spacing: 0.5px; }
+    #messageText { color: #ffffff; font-size: 24px; font-weight: 700; margin-top: 2px; text-shadow: 2px 2px 4px #000; }
+  </style>
+</head>
+<body>
+
+  <div id="alertContainer">
+    <div id="mediaBox"></div>
+    <div id="captionBox">
+      <div id="authorName"></div>
+      <div id="messageText"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
+    import { getDatabase, ref, onChildAdded, query, limitToLast } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAnnp25WKSTYdA8c57_O5GIIlwqjLWEmsQ",
+      authDomain: "cacabox-livechat.firebaseapp.com",
+      databaseURL: "https://cacabox-livechat-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "cacabox-livechat",
+      storageBucket: "cacabox-livechat.firebasestorage.app",
+      messagingSenderId: "879522353222",
+      appId: "1:879522353222:web:f04e37a39ece0ee094ba47"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const messagesRef = ref(db, "messages");
+
+    const container = document.getElementById("alertContainer");
+    const mediaBox = document.getElementById("mediaBox");
+    const authorName = document.getElementById("authorName");
+    const messageText = document.getElementById("messageText");
+
+    const pageLoadTime = Date.now();
+    const queue = [];
+    let isPlaying = false;
+
+    onChildAdded(query(messagesRef, limitToLast(1)), (snapshot) => {
+      const msg = snapshot.val();
+      if (msg.timestamp && msg.timestamp > pageLoadTime - 2000) {
+        queue.push(msg);
+        processQueue();
+      }
+    });
+
+    function processQueue() {
+      if (isPlaying || queue.length === 0) return;
+      isPlaying = true;
+
+      const msg = queue.shift();
+      mediaBox.innerHTML = "";
+      authorName.textContent = msg.author || "Anonyme";
+
+      if (msg.text) {
+        messageText.textContent = msg.text;
+        messageText.style.display = "block";
+      } else {
+        messageText.style.display = "none";
+      }
+
+      if (msg.mediaUrl) {
+        if (msg.mediaType === "video") {
+          const vid = document.createElement("video");
+          vid.src = msg.mediaUrl;
+          vid.autoplay = true;
+          vid.playsInline = true;
+          vid.volume = 1.0;
+
+          vid.onended = () => hideAndNext();
+          vid.onerror = () => hideAndNext();
+
+          mediaBox.appendChild(vid);
+          container.classList.add("show");
+          return;
+        } else {
+          const img = document.createElement("img");
+          img.src = msg.mediaUrl;
+          mediaBox.appendChild(img);
+        }
+      }
+
+      container.classList.add("show");
+      setTimeout(() => hideAndNext(), 8000);
+    }
+
+    function hideAndNext() {
+      container.classList.remove("show");
+      setTimeout(() => {
+        mediaBox.innerHTML = "";
+        isPlaying = false;
+        processQueue();
+      }, 400);
+    }
+  </script>
+</body>
+</html>
