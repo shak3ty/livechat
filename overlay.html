@@ -6,7 +6,7 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
     body { background: transparent; overflow: hidden; width: 100vw; height: 100vh; display: flex; justify-content: center; align-items: center; }
-    #alertContainer { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 80vw; opacity: 0; transform: scale(0.85); transition: opacity 0.3s ease, transform 0.3s ease; }
+    #alertContainer { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 80vw; opacity: 0; transform: scale(0.85); transition: opacity 0.25s ease, transform 0.25s ease; }
     #alertContainer.show { opacity: 1; transform: scale(1); }
     #mediaBox img, #mediaBox video { max-width: 650px; max-height: 450px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.8); }
     #captionBox { margin-top: 12px; background: rgba(20, 20, 24, 0.9); border: 2px solid #fff; padding: 10px 22px; border-radius: 10px; box-shadow: 0 5px 15px rgba(0,0,0,0.7); }
@@ -77,26 +77,37 @@
       if (msg.mediaUrl) {
         if (msg.mediaType === "video") {
           const vid = document.createElement("video");
-          vid.src = msg.mediaUrl;
           vid.preload = "auto";
           vid.playsInline = true;
           vid.volume = 1.0;
 
-          let started = false;
-          const startPlayback = () => {
-            if (started) return;
-            started = true;
+          let revealed = false;
+          const reveal = () => {
+            if (revealed) return;
+            revealed = true;
             container.classList.add("show");
-            vid.play().catch(() => hideAndNext());
           };
 
-          vid.oncanplaythrough = startPlayback;
-          setTimeout(startPlayback, 6000);
-
+          // Attend que la vidéo tourne réellement (première image décodée) avant d'afficher le texte et la vidéo
+          vid.onplaying = reveal;
           vid.onended = () => hideAndNext();
           vid.onerror = () => hideAndNext();
 
           mediaBox.appendChild(vid);
+          vid.src = msg.mediaUrl;
+          vid.load();
+
+          // Lance la lecture dès que le buffer est suffisant
+          vid.oncanplaythrough = () => {
+            vid.play().catch(() => hideAndNext());
+          };
+
+          // Sécurité si le réseau met plus de 8s à charger
+          setTimeout(() => {
+            if (!revealed) {
+              vid.play().then(reveal).catch(() => hideAndNext());
+            }
+          }, 8000);
           return;
         } else {
           const img = document.createElement("img");
@@ -121,7 +132,7 @@
         mediaBox.innerHTML = "";
         isPlaying = false;
         processQueue();
-      }, 400);
+      }, 300);
     }
   </script>
 </body>
