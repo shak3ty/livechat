@@ -2,31 +2,55 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <title>KAKABOX - Overlay OBS</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KAKABOX - Mini Salon</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
-    body { background: transparent; overflow: hidden; width: 100vw; height: 100vh; display: flex; justify-content: center; align-items: center; }
-    #alertContainer { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 80vw; opacity: 0; transform: scale(0.85); transition: opacity 0.3s ease, transform 0.3s ease; }
-    #alertContainer.show { opacity: 1; transform: scale(1); }
-    #mediaBox img, #mediaBox video { max-width: 650px; max-height: 450px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.8); }
-    #captionBox { margin-top: 12px; background: rgba(20, 20, 24, 0.9); border: 2px solid #fff; padding: 10px 22px; border-radius: 10px; box-shadow: 0 5px 15px rgba(0,0,0,0.7); }
-    #authorName { color: #5865f2; font-weight: 800; font-size: 18px; text-transform: uppercase; letter-spacing: 0.5px; }
-    #messageText { color: #ffffff; font-size: 24px; font-weight: 700; margin-top: 2px; text-shadow: 2px 2px 4px #000; }
+    body { background: #1e1f22; color: #dbdee1; display: flex; flex-direction: column; height: 100vh; }
+    header { background: #2b2d31; padding: 15px 20px; border-bottom: 1px solid #111214; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { font-size: 18px; color: #fff; }
+    #pseudoInput { background: #1e1f22; border: 1px solid #3f4147; color: #fff; padding: 6px 12px; border-radius: 6px; width: 160px; }
+    #messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; }
+    .msg { background: #2b2d31; padding: 12px 16px; border-radius: 8px; max-width: 80%; animation: fadeIn 0.2s ease; }
+    .msg-author { font-weight: bold; color: #5865f2; font-size: 14px; margin-bottom: 4px; }
+    .msg-text { font-size: 15px; word-wrap: break-word; }
+    .msg-media { max-width: 100%; max-height: 250px; border-radius: 6px; margin-top: 8px; display: block; }
+    #previewZone { background: #2b2d31; padding: 8px 20px; display: none; align-items: center; gap: 10px; border-top: 1px solid #3f4147; font-size: 13px; }
+    #removeMedia { background: #da373c; color: #fff; border: none; border-radius: 4px; padding: 2px 8px; cursor: pointer; }
+    form { background: #2b2d31; padding: 15px 20px; display: flex; gap: 10px; align-items: center; }
+    .file-btn { background: #3f4147; color: #fff; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-weight: bold; }
+    #textInput { flex: 1; background: #383a40; border: none; color: #fff; padding: 12px 15px; border-radius: 8px; font-size: 15px; outline: none; }
+    #sendBtn { background: #5865f2; color: #fff; border: none; padding: 12px 20px; border-radius: 8px; font-weight: bold; cursor: pointer; }
+    #sendBtn:disabled { background: #4752c4; opacity: 0.6; cursor: not-allowed; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
   </style>
 </head>
 <body>
 
-  <div id="alertContainer">
-    <div id="mediaBox"></div>
-    <div id="captionBox">
-      <div id="authorName"></div>
-      <div id="messageText"></div>
-    </div>
+  <header>
+    <h1># salon-kakabox</h1>
+    <input type="text" id="pseudoInput" placeholder="Ton pseudo..." maxlength="20">
+  </header>
+
+  <div id="messages"></div>
+
+  <div id="previewZone">
+    <span id="fileName">Fichier prêt</span>
+    <button type="button" id="removeMedia">X</button>
   </div>
+
+  <form id="chatForm">
+    <label class="file-btn" title="Ajouter Image, GIF ou MP4">
+      + Média
+      <input type="file" id="fileInput" accept="image/*,video/mp4,video/webm" hidden>
+    </label>
+    <input type="text" id="textInput" placeholder="Envoyer un message sur OBS..." autocomplete="off">
+    <button type="submit" id="sendBtn">Envoyer</button>
+  </form>
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
-    import { getDatabase, ref, onChildAdded, query, limitToLast } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-database.js";
+    import { getDatabase, ref, push, onChildAdded, query, limitToLast } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-database.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAnnp25WKSTYdA8c57_O5GIIlwqjLWEmsQ",
@@ -38,75 +62,124 @@
       appId: "1:879522353222:web:f04e37a39ece0ee094ba47"
     };
 
+    const CLOUD_NAME = "vo8atpne";
+    const UPLOAD_PRESET = "ml_livechat";
+
     const app = initializeApp(firebaseConfig);
     const db = getDatabase(app);
     const messagesRef = ref(db, "messages");
 
-    const container = document.getElementById("alertContainer");
-    const mediaBox = document.getElementById("mediaBox");
-    const authorName = document.getElementById("authorName");
-    const messageText = document.getElementById("messageText");
+    const pseudoInput = document.getElementById("pseudoInput");
+    const fileInput = document.getElementById("fileInput");
+    const textInput = document.getElementById("textInput");
+    const previewZone = document.getElementById("previewZone");
+    const fileNameSpan = document.getElementById("fileName");
+    const removeMediaBtn = document.getElementById("removeMedia");
+    const sendBtn = document.getElementById("sendBtn");
+    const messagesDiv = document.getElementById("messages");
 
-    const pageLoadTime = Date.now();
-    const queue = [];
-    let isPlaying = false;
+    pseudoInput.value = localStorage.getItem("kakabox_pseudo") || "";
+    pseudoInput.addEventListener("input", () => localStorage.setItem("kakabox_pseudo", pseudoInput.value));
 
-    onChildAdded(query(messagesRef, limitToLast(1)), (snapshot) => {
-      const msg = snapshot.val();
-      if (msg.timestamp && msg.timestamp > pageLoadTime - 2000) {
-        queue.push(msg);
-        processQueue();
+    let selectedFile = null;
+
+    fileInput.addEventListener("change", (e) => {
+      if (e.target.files[0]) {
+        selectedFile = e.target.files[0];
+        fileNameSpan.textContent = "Fichier : " + selectedFile.name;
+        previewZone.style.display = "flex";
       }
     });
 
-    function processQueue() {
-      if (isPlaying || queue.length === 0) return;
-      isPlaying = true;
+    removeMediaBtn.addEventListener("click", () => {
+      selectedFile = null;
+      fileInput.value = "";
+      previewZone.style.display = "none";
+    });
 
-      const msg = queue.shift();
-      mediaBox.innerHTML = "";
-      authorName.textContent = msg.author || "Anonyme";
+    document.getElementById("chatForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = textInput.value.trim();
+      const author = pseudoInput.value.trim() || "Anonyme";
+
+      if (!text && !selectedFile) return;
+
+      sendBtn.disabled = true;
+      sendBtn.textContent = "Envoi...";
+
+      let mediaUrl = null;
+      let mediaType = null;
+
+      try {
+        if (selectedFile) {
+          const formData = new FormData();
+          formData.append("file", selectedFile);
+          formData.append("upload_preset", UPLOAD_PRESET);
+
+          const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/auto/upload`, {
+            method: "POST",
+            body: formData
+          });
+          const data = await res.json();
+          mediaUrl = data.secure_url;
+          mediaType = selectedFile.type.startsWith("video/") ? "video" : "image";
+        }
+
+        await push(messagesRef, {
+          author: author,
+          text: text,
+          mediaUrl: mediaUrl,
+          mediaType: mediaType,
+          timestamp: Date.now()
+        });
+
+        textInput.value = "";
+        selectedFile = null;
+        fileInput.value = "";
+        previewZone.style.display = "none";
+      } catch (err) {
+        alert("Erreur lors de l'envoi : " + err.message);
+      }
+
+      sendBtn.disabled = false;
+      sendBtn.textContent = "Envoyer";
+    });
+
+    onChildAdded(query(messagesRef, limitToLast(30)), (snapshot) => {
+      const msg = snapshot.val();
+      const div = document.createElement("div");
+      div.className = "msg";
+
+      const authorEl = document.createElement("div");
+      authorEl.className = "msg-author";
+      authorEl.textContent = msg.author;
+      div.appendChild(authorEl);
 
       if (msg.text) {
-        messageText.textContent = msg.text;
-        messageText.style.display = "block";
-      } else {
-        messageText.style.display = "none";
+        const textEl = document.createElement("div");
+        textEl.className = "msg-text";
+        textEl.textContent = msg.text;
+        div.appendChild(textEl);
       }
 
       if (msg.mediaUrl) {
         if (msg.mediaType === "video") {
           const vid = document.createElement("video");
           vid.src = msg.mediaUrl;
-          vid.autoplay = true;
-          vid.playsInline = true;
-          vid.volume = 1.0;
-
-          vid.onended = () => hideAndNext();
-          vid.onerror = () => hideAndNext();
-
-          mediaBox.appendChild(vid);
-          container.classList.add("show");
-          return;
+          vid.controls = true;
+          vid.className = "msg-media";
+          div.appendChild(vid);
         } else {
           const img = document.createElement("img");
           img.src = msg.mediaUrl;
-          mediaBox.appendChild(img);
+          img.className = "msg-media";
+          div.appendChild(img);
         }
       }
 
-      container.classList.add("show");
-      setTimeout(() => hideAndNext(), 8000);
-    }
-
-    function hideAndNext() {
-      container.classList.remove("show");
-      setTimeout(() => {
-        mediaBox.innerHTML = "";
-        isPlaying = false;
-        processQueue();
-      }, 400);
-    }
+      messagesDiv.appendChild(div);
+      messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    });
   </script>
 </body>
 </html>
