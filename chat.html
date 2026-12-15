@@ -78,7 +78,7 @@
 
     const CLOUD_NAME = "vo8atpne";
     const UPLOAD_PRESET = "ml_livechat";
-    const GIPHY_API_KEY = "TA_CLE_API_GIPHY_ICI";
+    const GIPHY_API_KEY = "Tj3ZSsYo96318IUBdXMgf5Pz7OZ35SNz";
 
     const app = initializeApp(firebaseConfig);
     const db = getDatabase(app);
@@ -120,10 +120,6 @@
     });
 
     async function loadGifs(term) {
-      if (GIPHY_API_KEY === "TA_CLE_API_GIPHY_ICI") {
-        giphyGrid.innerHTML = "<p style='grid-column: span 2; font-size: 13px; color: #aaa;'>Ajoute ta clé API Giphy dans chat.html pour activer la recherche.</p>";
-        return;
-      }
       const endpoint = term
         ? `https://api.giphy.com/v1/gifs/search?api_key=${GIPHY_API_KEY}&q=${encodeURIComponent(term)}&limit=20&rating=pg-13`
         : `https://api.giphy.com/v1/gifs/trending?api_key=${GIPHY_API_KEY}&limit=20&rating=pg-13`;
@@ -204,7 +200,6 @@
           const data = await res.json();
           if (!res.ok) throw new Error(data.error?.message || "Refusé par Cloudinary");
           
-          // Optimisation automatique Cloudinary (q_auto, f_auto) pour une lecture fluide sans lag sur OBS
           mediaUrl = data.secure_url.replace("/upload/", "/upload/q_auto,f_auto/");
           mediaType = selectedFile.type.startsWith("video/") ? "video" : "image";
         }
