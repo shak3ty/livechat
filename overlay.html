@@ -52,9 +52,30 @@
     let isPlaying = false;
     let maxDurationTimer = null;
 
+    // Son de notification généré directement par l'overlay (sans fichier MP3)
+    function playNotifSound() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        if (ctx.state === "suspended") ctx.resume();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(660, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.08);
+        gain.gain.setValueAtTime(0.2, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.25);
+      } catch (e) {}
+    }
+
     onChildAdded(query(messagesRef, limitToLast(1)), (snapshot) => {
       const msg = snapshot.val();
       if (msg.timestamp && msg.timestamp > pageLoadTime - 2000) {
+        playNotifSound();
         queue.push(msg);
         processQueue();
       }
