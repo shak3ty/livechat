@@ -21,6 +21,9 @@
 
     header { background: #2b2d31; padding: 15px 20px; border-bottom: 1px solid #111214; display: flex; justify-content: space-between; align-items: center; }
     header h1 { font-size: 18px; color: #fff; }
+    .header-controls { display: flex; gap: 8px; align-items: center; }
+    #notifBtn { background: #3f4147; color: #fff; border: none; border-radius: 6px; padding: 6px 10px; font-size: 14px; cursor: pointer; font-weight: bold; }
+    #notifBtn:hover { background: #4e5058; }
     #pseudoInput { background: #1e1f22; border: 1px solid #3f4147; color: #fff; padding: 6px 12px; border-radius: 6px; width: 160px; }
     #statusBanner { background: #da373c; color: #fff; padding: 8px 20px; font-size: 13px; font-weight: bold; display: none; text-align: center; }
     #messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; }
@@ -68,7 +71,10 @@
 
   <header>
     <h1># salon-cacabox</h1>
-    <input type="text" id="pseudoInput" placeholder="Ton pseudo..." maxlength="20">
+    <div class="header-controls">
+      <button type="button" id="notifBtn" title="Activer les notifications">🔔</button>
+      <input type="text" id="pseudoInput" placeholder="Ton pseudo..." maxlength="20">
+    </div>
   </header>
 
   <div id="statusBanner"></div>
@@ -122,6 +128,44 @@
     const app = initializeApp(firebaseConfig);
     const db = getDatabase(app);
     const messagesRef = ref(db, "messages");
+
+    // --- NOTIFICATIONS ---
+    const notifBtn = document.getElementById("notifBtn");
+    const pageLoadTime = Date.now();
+    let unreadCount = 0;
+
+    function playNotifSound() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(660, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.08);
+        gain.gain.setValueAtTime(0.15, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.25);
+      } catch (e) {}
+    }
+
+    if ("Notification" in window && Notification.permission === "granted") {
+      notifBtn.textContent = "🔔 OK";
+    }
+
+    notifBtn.addEventListener("click", async () => {
+      if (!("Notification" in window)) return;
+      const perm = await Notification.requestPermission();
+      notifBtn.textContent = perm === "granted" ? "🔔 OK" : "🔕";
+      if (perm === "granted") playNotifSound();
+    });
+
+    window.addEventListener("focus", () => {
+      unreadCount = 0;
+      document.title = "CacaBox - Mini Salon";
+    });
 
     // Gestion du mot de passe de session (oublié à la fermeture de l'onglet)
     const lockScreen = document.getElementById("lockScreen");
@@ -254,206 +298,4 @@
     });
 
     tabFavs.addEventListener("click", () => {
-      currentTab = "favs";
-      tabFavs.classList.add("active");
-      tabSearch.classList.remove("active");
-      giphySearch.style.display = "none";
-      renderFavorites();
-    });
-
-    gifBtn.addEventListener("click", () => {
-      const isVisible = giphyModal.style.display === "flex";
-      giphyModal.style.display = isVisible ? "none" : "flex";
-      if (!isVisible) {
-        if (currentTab === "search") {
-          giphySearch.focus();
-          loadGifs(giphySearch.value.trim());
-        } else {
-          renderFavorites();
-        }
-      }
-    });
-
-    let searchTimeout;
-    giphySearch.addEventListener("input", () => {
-      const val = giphySearch.value.trim();
-      if (/^https?:\/\/.+\.(gif|webp|png|jpg)(\?.*)?$/i.test(val)) {
-        selectGifUrl(val, "Lien GIF direct");
-        giphySearch.value = "";
-        return;
-      }
-      clearTimeout(searchTimeout);
-      searchTimeout = setTimeout(() => loadGifs(val), 300);
-    });
-
-    async function loadGifs(term) {
-      giphyGrid.innerHTML = "<p style='grid-column: span 3; text-align: center; color: #aaa; margin-top: 30px; font-size: 13px;'>Chargement des GIFs...</p>";
-      
-      for (const apiKey of GIPHY_KEYS) {
-        const endpoint = term
-          ? `https://api.giphy.com/v1/gifs/search?api_key=${apiKey}&q=${encodeURIComponent(term)}&limit=30&rating=pg-13`
-          : `https://api.giphy.com/v1/gifs/trending?api_key=${apiKey}&limit=30&rating=pg-13`;
-
-        try {
-          const res = await fetch(endpoint);
-          if (!res.ok) continue;
-          const data = await res.json();
-          if (!data.data) continue;
-
-          giphyGrid.innerHTML = "";
-          if (data.data.length === 0) {
-            giphyGrid.innerHTML = "<p style='grid-column: span 3; text-align: center; color: #888; margin-top: 30px; font-size: 13px;'>Aucun résultat trouvé.</p>";
-            return;
-          }
-          data.data.forEach((gif) => {
-            const gifObj = {
-              preview: gif.images.fixed_height.url,
-              original: gif.images.original.url
-            };
-            giphyGrid.appendChild(createGifCard(gifObj));
-          });
-          return;
-        } catch (e) {}
-      }
-
-      giphyGrid.innerHTML = "<p style='grid-column: span 3; text-align: center; color: #da373c; margin-top: 20px; font-size: 13px;'>Giphy bloqué (vérifie le bouclier Brave ou ton bloqueur de pub).<br><br>Tu peux aussi coller un lien .gif directement dans la barre au-dessus !</p>";
-    }
-
-    fileInput.addEventListener("change", (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-
-      const sizeMB = file.size / (1024 * 1024);
-      const isVideo = file.type.startsWith("video/");
-      const maxMB = isVideo ? 100 : 10;
-
-      if (sizeMB > maxMB) {
-        alert(`Fichier trop lourd (${sizeMB.toFixed(1)} Mo). La limite gratuite est de ${maxMB} Mo pour ${isVideo ? "une vidéo" : "une image/GIF"}.`);
-        fileInput.value = "";
-        return;
-      }
-
-      selectedGiphyUrl = null;
-      selectedFile = file;
-      fileNameSpan.textContent = `${file.name} (${sizeMB.toFixed(1)} Mo)`;
-      previewZone.style.display = "flex";
-      giphyModal.style.display = "none";
-    });
-
-    removeMediaBtn.addEventListener("click", () => {
-      selectedFile = null;
-      selectedGiphyUrl = null;
-      fileInput.value = "";
-      previewZone.style.display = "none";
-    });
-
-    document.getElementById("chatForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const text = textInput.value.trim();
-      const author = pseudoInput.value.trim() || "Anonyme";
-
-      if (!text && !selectedFile && !selectedGiphyUrl) return;
-
-      sendBtn.disabled = true;
-      sendBtn.textContent = "Envoi...";
-      autoScroll = true;
-
-      let mediaUrl = selectedGiphyUrl;
-      let mediaType = selectedGiphyUrl ? "image" : null;
-
-      try {
-        if (selectedFile) {
-          const formData = new FormData();
-          formData.append("file", selectedFile);
-          formData.append("upload_preset", UPLOAD_PRESET);
-
-          const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/auto/upload`, {
-            method: "POST",
-            body: formData
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error?.message || "Refusé par Cloudinary");
-          
-          mediaUrl = data.secure_url.replace("/upload/", "/upload/q_auto,f_auto/");
-          mediaType = selectedFile.type.startsWith("video/") ? "video" : "image";
-        }
-
-        await push(messagesRef, {
-          author: author,
-          text: text,
-          mediaUrl: mediaUrl,
-          mediaType: mediaType,
-          secret: salonSecret,
-          timestamp: Date.now()
-        });
-
-        textInput.value = "";
-        selectedFile = null;
-        selectedGiphyUrl = null;
-        fileInput.value = "";
-        previewZone.style.display = "none";
-        giphyModal.style.display = "none";
-      } catch (err) {
-        if (err.message && err.message.toLowerCase().includes("permission")) {
-          sessionStorage.removeItem("cacabox_secret");
-          passwordInput.value = "";
-          lockError.style.display = "block";
-          lockScreen.style.display = "flex";
-          passwordInput.focus();
-        } else {
-          alert("Erreur lors de l'envoi : " + err.message);
-        }
-      }
-
-      sendBtn.disabled = false;
-      sendBtn.textContent = "Envoyer";
-    });
-
-    onChildAdded(
-      query(messagesRef, limitToLast(30)),
-      (snapshot) => {
-        statusBanner.style.display = "none";
-        const msg = snapshot.val();
-        const div = document.createElement("div");
-        div.className = "msg";
-
-        const authorEl = document.createElement("div");
-        authorEl.className = "msg-author";
-        authorEl.textContent = msg.author;
-        div.appendChild(authorEl);
-
-        if (msg.text) {
-          const textEl = document.createElement("div");
-          textEl.className = "msg-text";
-          textEl.textContent = msg.text;
-          div.appendChild(textEl);
-        }
-
-        if (msg.mediaUrl) {
-          if (msg.mediaType === "video") {
-            const vid = document.createElement("video");
-            vid.src = msg.mediaUrl;
-            vid.controls = true;
-            vid.className = "msg-media";
-            vid.onloadedmetadata = () => { if (autoScroll) scrollToBottom(); };
-            div.appendChild(vid);
-          } else {
-            const img = document.createElement("img");
-            img.src = msg.mediaUrl;
-            img.className = "msg-media";
-            img.onload = () => { if (autoScroll) scrollToBottom(); };
-            div.appendChild(img);
-          }
-        }
-
-        messagesDiv.appendChild(div);
-        if (autoScroll) scrollToBottom();
-      },
-      (error) => {
-        statusBanner.textContent = "Connexion Firebase bloquée (" + error.code + ") : mets à jour les règles Realtime Database dans Firebase.";
-        statusBanner.style.display = "block";
-      }
-    );
-  </script>
-</body>
-</html>
+      currentTab
